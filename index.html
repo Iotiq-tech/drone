@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Source+Sans+3:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=8">
   <script type="importmap">
   {
     "imports": {
@@ -27,6 +27,12 @@
   <canvas id="view"></canvas>
   <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
+  <div class="rotate-guide hidden" id="rotate-guide">
+    <div class="phone-turn" aria-hidden="true"></div>
+    <h2>Turn your phone sideways</h2>
+    <p>Hold it in landscape while the flight loads.</p>
+  </div>
+
   <header class="topbar">
     <div class="brand">
       <img src="assets/company-logo.jpg" alt="">
@@ -39,6 +45,20 @@
     <button class="finish" id="finish" type="button">Finish flight</button>
   </header>
 
+  <div class="flight-dock" id="flight-dock">
+    <button class="dock-btn" id="home-flight" type="button" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z"/></svg>
+      <span>Home</span>
+    </button>
+    <button class="dock-logo" id="recenter" type="button" aria-label="Recenter the drone">
+      <img src="assets/company-logo.jpg" alt="">
+    </button>
+    <button class="dock-btn dock-end" id="end-flight" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      <span>End</span>
+    </button>
+  </div>
+
   <p class="sensor-note hidden" id="sensor-note">Motion sensors are off, so the drone will not stay pinned when you turn.</p>
   <button class="camera-retry hidden" id="enable-camera" type="button">Allow back camera</button>
   <p class="camera-note hidden" id="camera-note"></p>
@@ -46,7 +66,26 @@
   <div class="stick left" id="stick-left"><span>Throttle · Yaw</span></div>
   <div class="stick right" id="stick-right"><span>Pitch · Strafe</span></div>
 
-  <section class="sheet" id="sheet">
+  <section class="chooser" id="chooser">
+    <div class="intro pick">
+      <img class="intro-logo" src="assets/company-logo.jpg" alt="Amos Aerospace">
+      <p class="kicker">Amos Aerospace</p>
+      <h1>Choose a drone</h1>
+      <p class="status" id="pick-status"></p>
+      <div class="choices">
+        <button class="choice" type="button" data-drone="fpv">
+          <img src="assets/fpv-card.png" alt="FPV drone">
+          <strong>FPV</strong>
+        </button>
+        <button class="choice" type="button" data-drone="whoop">
+          <img src="assets/whoop-card.png" alt="Tiny Whoop">
+          <strong>Tiny Whoop</strong>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sheet hidden" id="sheet">
     <div class="intro">
       <img class="intro-logo" src="assets/company-logo.jpg" alt="Amos Aerospace">
       <p class="kicker">Amos Aerospace</p>
@@ -56,7 +95,7 @@
         <li>Left thumb climbs and turns. Right thumb moves.</li>
         <li>Finish the flight and leave your details</li>
       </ol>
-      <p class="status" id="status">Loading drone…</p>
+      <p class="status" id="status">Loading the drone…</p>
       <button class="start" id="start" type="button" disabled>Allow camera &amp; fly</button>
       <p class="kb">On a computer: WASD moves, Q and E turn, R and F change height.</p>
       <p class="meta">Live camera only. Nothing is recorded.</p>
@@ -64,21 +103,28 @@
   </section>
 
   <div class="modal hidden" id="modal" role="dialog" aria-modal="true" aria-labelledby="lead-title">
-    <form class="card" id="lead-form">
+    <form class="card lead-screen" id="lead-form">
       <img class="form-logo" src="assets/company-logo.jpg" alt="">
       <p class="kicker">Amos Aerospace</p>
-      <h2 id="lead-title">Stay in touch</h2>
-      <p id="lead-copy">Leave your details and the Amos Aerospace team will follow up.</p>
+      <h2 id="lead-title">Request a callback</h2>
+      <p id="lead-copy">Tell us if you are a client or a supplier, and when to call.</p>
       <div id="lead-fields">
+        <span class="field-label">You are</span>
+        <div class="roles" id="lead-roles">
+          <button class="role is-on" type="button" data-role="Client">Client</button>
+          <button class="role" type="button" data-role="Supplier">Supplier</button>
+        </div>
         <label for="lead-name">Name</label>
-        <input id="lead-name" name="name" autocomplete="name" required>
-        <label for="lead-contact">Email or phone</label>
-        <input id="lead-contact" name="contact" autocomplete="on" inputmode="email" required>
+        <input id="lead-name" name="name" autocomplete="name" enterkeyhint="next" required>
+        <label for="lead-phone">Phone</label>
+        <input id="lead-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="next" required>
         <label for="lead-company">Company</label>
-        <input id="lead-company" name="company" autocomplete="organization">
+        <input id="lead-company" name="company" autocomplete="organization" enterkeyhint="next">
+        <label for="lead-when">Best time for a callback</label>
+        <input id="lead-when" name="when" type="datetime-local" required>
         <p class="form-error" id="form-error"></p>
         <div class="row">
-          <button class="primary" id="submit-lead" type="submit">Send to Amos</button>
+          <button class="primary" id="submit-lead" type="submit">Send on WhatsApp</button>
           <button class="ghost" id="keep-flying" type="button">Keep flying</button>
         </div>
       </div>
@@ -86,6 +132,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.10.2/dist/nipplejs.min.js"></script>
-  <script type="module" src="js/main.js?v=6"></script>
+  <script type="module" src="js/main.js?v=13"></script>
 </body>
 </html>

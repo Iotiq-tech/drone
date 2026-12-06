@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { COMPANY_NAME, FLIGHT_SECONDS, LEAD_ACCESS_KEY, LEAD_ENDPOINT, MODEL_CANDIDATES, MODEL_YAW } from "./config.js";
+import { ADMIN_WHATSAPP, COMPANY_NAME, DRONES, FLIGHT_SECONDS, LEAD_ACCESS_KEY, LEAD_ENDPOINT, MODEL_YAW } from "./config.js";
 
 const SPAWN_DISTANCE = 1.2;
 const SPAWN_DROP = 0.34;
@@ -26,6 +26,12 @@ const formError = document.querySelector("#form-error");
 const leadFields = document.querySelector("#lead-fields");
 const leadCopy = document.querySelector("#lead-copy");
 const keepFlying = document.querySelector("#keep-flying");
+const chooser = document.querySelector("#chooser");
+const pickStatus = document.querySelector("#pick-status");
+const rotateGuide = document.querySelector("#rotate-guide");
+const homeButton = document.querySelector("#home-flight");
+const endButton = document.querySelector("#end-flight");
+const recenterButton = document.querySelector("#recenter");
 
 const renderer = new THREE.WebGLRenderer({
   canvas: view,
@@ -79,8 +85,12 @@ video.playsInline = true;
 video.setAttribute("playsinline", "true");
 video.setAttribute("webkit-playsinline", "true");
 
-let mode = "loading";
+let mode = "pick";
 let modelReady = false;
+let modelRoot = null;
+let selectedDrone = null;
+let leadRole = "Client";
+let choosing = false;
 let startingFlight = false;
 let listeningForOrientation = false;
 let joysticks = null;
@@ -202,76 +212,59 @@ function clusterHubs(rest, count, u, v) {
 }
 
 function createRotorAnimator(root) {
-  const rotors = [];
+  const props = [];
+  const spinAxis = [
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(0, 0, 1),
+  ];
   root.traverse((mesh) => {
-    if (!mesh.isMesh || !isRotorMesh(mesh)) return;
-    const position = mesh.geometry.getAttribute("position");
-    const normal = mesh.geometry.getAttribute("normal");
-    if (!position) return;
-    const count = position.count;
-    const rest = new Float32Array(count * 3);
-    const restNormal = normal ? new Float32Array(count * 3) : null;
-    for (let i = 0; i < count; i += 1) {
-      rest[i * 3] = position.getX(i);
-      rest[i * 3 + 1] = position.getY(i);
-      rest[i * 3 + 2] = position.getZ(i);
-      if (!restNormal) continue;
-      restNormal[i * 3] = normal.getX(i);
-      restNormal[i * 3 + 1] = normal.getY(i);
-      restNormal[i * 3 + 2] = normal.getZ(i);
-    }
-    mesh.geometry.computeBoundingBox();
-    const size = mesh.geometry.boundingBox.getSize(new THREE.Vector3());
-    const axis = size.x <= size.y && size.x <= size.z ? 0 : size.y <= size.z ? 1 : 2;
-    const u = (axis + 1) % 3;
-    const v = (axis + 2) % 3;
-    const hubs = clusterHubs(rest, count, u, v);
-    const owner = new Uint8Array(count);
-    for (let i = 0; i < count; i += 1) {
-      let best = 0;
-      let bestDistance = Infinity;
-      const pu = rest[i * 3 + u];
-      const pv = rest[i * 3 + v];
-      for (let h = 0; h < hubs.length; h += 1) {
-        const du = pu - hubs[h].u;
-        const dv = pv - hubs[h].v;
-        const distance = du * du + dv * dv;
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = h;
-        }
-      }
-      owner[i] = best;
-    }
-    mesh.frustumCulled = false;
-    rotors.push({ position, normal, rest, restNormal, count, axis, u, v, hubs, owner });
+    if (!mesh.isMesh || !isRotorMesh(mesh) || !mesh.geometry?.getIndex?.()) return;
+    const geometry = mesh.geometry;
+    const axisName = thinAxis(geometry);
+    const axis = axisName === "x" ? 0 : axisName === "y" ? 1 : 2;
+    const split = kmeansGroups(geometry, 4);
+    const size = geometry.boundingBox.getSize(new THREE.Vector3());
+    const span = Math.max(size.x, size.y, size.z);
+    const groups = split.maxSeparation > span * 0.28 && split.buckets.length >= 2
+      ? split.buckets
+      : [Array.from({ length: geometry.getIndex().count / 3 }, (_, index) => index)];
+    const centers = groups.map((group) => groupBounds(geometry, group).getCenter(new THREE.Vector3()));
+    const midpoint = centers.reduce((sum, center) => sum.add(center), new THREE.Vector3()).multiplyScalar(1 / Math.max(centers.length, 1));
+    const planar = [0, 1, 2].filter((index) => index !== axis);
+    const ordered = groups.map((group, index) => ({
+      group,
+      angle: Math.atan2(
+        centers[index].getComponent(planar[1]) - midpoint.getComponent(planar[1]),
+        centers[index].getComponent(planar[0]) - midpoint.getComponent(planar[0]),
+      ),
+    }));
+    ordered.sort((a, b) => a.angle - b.angle);
+    mesh.updateMatrix();
+    const holder = new THREE.Group();
+    holder.matrix.copy(mesh.matrix);
+    holder.matrix.decompose(holder.position, holder.quaternion, holder.scale);
+    holder.matrixAutoUpdate = true;
+    mesh.parent.add(holder);
+    ordered.forEach((entry, index) => {
+      const origin = groupBounds(geometry, entry.group).getCenter(new THREE.Vector3());
+      const pivot = new THREE.Group();
+      pivot.position.copy(origin);
+      const blades = new THREE.Mesh(buildPropGeometry(geometry, entry.group, origin), mesh.material);
+      blades.frustumCulled = false;
+      blades.castShadow = false;
+      pivot.add(blades);
+      holder.add(pivot);
+      props.push({ pivot, axis, direction: index % 2 === 0 ? 1 : -1 });
+    });
+    if (ordered.length) mesh.visible = false;
   });
   return {
-    count: rotors.length,
+    count: props.length,
     update(elapsed, boost) {
-      const speed = 16 + boost;
-      for (const rotor of rotors) {
-        const trig = rotor.hubs.map((hub) => {
-          const angle = hub.direction * speed * elapsed;
-          return { cos: Math.cos(angle), sin: Math.sin(angle) };
-        });
-        for (let i = 0; i < rotor.count; i += 1) {
-          const hub = rotor.hubs[rotor.owner[i]];
-          const { cos, sin } = trig[rotor.owner[i]];
-          const ru = rotor.rest[i * 3 + rotor.u] - hub.u;
-          const rv = rotor.rest[i * 3 + rotor.v] - hub.v;
-          rotor.position.setComponent(i, rotor.u, hub.u + ru * cos - rv * sin);
-          rotor.position.setComponent(i, rotor.v, hub.v + ru * sin + rv * cos);
-          rotor.position.setComponent(i, rotor.axis, rotor.rest[i * 3 + rotor.axis]);
-          if (!rotor.normal || !rotor.restNormal) continue;
-          const nu = rotor.restNormal[i * 3 + rotor.u];
-          const nv = rotor.restNormal[i * 3 + rotor.v];
-          rotor.normal.setComponent(i, rotor.u, nu * cos - nv * sin);
-          rotor.normal.setComponent(i, rotor.v, nu * sin + nv * cos);
-          rotor.normal.setComponent(i, rotor.axis, rotor.restNormal[i * 3 + rotor.axis]);
-        }
-        rotor.position.needsUpdate = true;
-        if (rotor.normal) rotor.normal.needsUpdate = true;
+      const angle = (14 + boost) * elapsed;
+      for (const prop of props) {
+        prop.pivot.quaternion.setFromAxisAngle(spinAxis[prop.axis], prop.direction * angle);
       }
     },
   };
@@ -571,6 +564,11 @@ function separateRotors(root) {
 }
 
 function prepareModel(gltf) {
+  if (modelRoot) {
+    bank.remove(modelRoot);
+    modelRoot = null;
+  }
+  rotorAnimator = null;
   separateRotors(gltf.scene);
   gltf.scene.traverse((object) => {
     if (!object.isMesh) return;
@@ -592,36 +590,39 @@ function prepareModel(gltf) {
   oriented.rotation.y = MODEL_YAW;
   oriented.add(gltf.scene);
   bank.add(oriented);
+  modelRoot = oriented;
 }
 
-async function loadModel() {
+async function loadModel(files) {
   if (location.protocol === "file:") {
     setStatus("Open this folder through a local server or GitHub Pages. A file:// link blocks the model and the camera.");
-    return;
+    return false;
   }
   const loader = new GLTFLoader();
   let lastError = null;
-  for (const url of MODEL_CANDIDATES) {
+  for (const file of files) {
     try {
-      const gltf = await loader.loadAsync(url, (event) => {
+      const gltf = await loader.loadAsync(encodeURI(file), (event) => {
         if (!event.total) return;
-        setStatus(`Loading drone ${Math.round((event.loaded / event.total) * 100)}%`);
+        setStatus(`Loading ${selectedDrone?.label || "drone"} ${Math.round((event.loaded / event.total) * 100)}%`);
       });
       prepareModel(gltf);
       modelReady = true;
       mode = "ready";
       startButton.disabled = false;
+      homeButton.disabled = false;
       console.info(`Rotor groups: ${rotorAnimator?.count || 0}`);
       setStatus(window.isSecureContext
-        ? "Tap start, then choose Allow for the rear camera."
+        ? "Tap Home, then choose Allow for the rear camera."
         : "A phone blocks the camera on this http page. Open the secure link, then choose Allow.");
-      return;
+      return true;
     } catch (error) {
       lastError = error;
     }
   }
   console.error(lastError);
   setStatus("Could not load the drone model.");
+  return false;
 }
 
 function stickFromKeys() {
@@ -890,36 +891,79 @@ function contactError(value) {
   return "";
 }
 
+function callbackLabel(value) {
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return value;
+  return when.toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function whatsappText(data) {
+  return [
+    `${COMPANY_NAME} callback request`,
+    `Drone: ${selectedDrone?.label || "FPV"}`,
+    `Role: ${data.role}`,
+    `Name: ${data.name}`,
+    `Phone: ${data.phone}`,
+    `Company: ${data.company || "-"}`,
+    `Callback: ${callbackLabel(data.when)}`,
+  ].join("\n");
+}
+
+function openWhatsApp(text) {
+  const phone = String(ADMIN_WHATSAPP || "").replace(/\D/g, "");
+  const url = phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+  const opened = window.open(url, "_blank", "noopener");
+  if (!opened) window.location.href = url;
+  return Boolean(phone);
+}
+
 async function submitLead(event) {
   event.preventDefault();
   const data = {
+    role: leadRole,
     name: document.querySelector("#lead-name").value.trim(),
-    contact: document.querySelector("#lead-contact").value.trim(),
+    phone: document.querySelector("#lead-phone").value.trim(),
     company: document.querySelector("#lead-company").value.trim(),
+    when: document.querySelector("#lead-when").value,
+    drone: selectedDrone?.label || "",
   };
   if (data.name.length < 2) {
     formError.textContent = "Enter your name.";
     return;
   }
-  const problem = contactError(data.contact);
+  const problem = contactError(data.phone);
   if (problem) {
-    formError.textContent = problem;
+    formError.textContent = "Enter a phone number the team can call.";
+    return;
+  }
+  if (!data.when) {
+    formError.textContent = "Choose a callback time.";
     return;
   }
   formError.textContent = "";
   const submit = document.querySelector("#submit-lead");
   submit.disabled = true;
-  submit.textContent = "Sending…";
+  submit.textContent = "Opening WhatsApp…";
   backupLead(data);
-  let delivered = !LEAD_ENDPOINT;
   if (LEAD_ENDPOINT) {
     try {
       const body = new URLSearchParams();
       body.set("name", data.name);
-      body.set("contact", data.contact);
+      body.set("contact", data.phone);
+      body.set("phone", data.phone);
       body.set("company", data.company);
-      body.set(data.contact.includes("@") ? "email" : "phone", data.contact);
-      body.set("_subject", `${COMPANY_NAME} flight lead`);
+      body.set("role", data.role);
+      body.set("callback", data.when);
+      body.set("drone", data.drone);
+      body.set("_subject", `${COMPANY_NAME} callback request`);
       if (LEAD_ACCESS_KEY) body.set("access_key", LEAD_ACCESS_KEY);
       const response = await fetch(LEAD_ENDPOINT, {
         method: "POST",
@@ -930,17 +974,15 @@ async function submitLead(event) {
         body,
       });
       if (!response.ok) throw new Error(`Lead request failed (${response.status})`);
-      delivered = true;
     } catch (error) {
       console.error(error);
-      formError.textContent = "Could not send right now. Try again.";
-      submit.disabled = false;
-      submit.textContent = "Send";
-      return;
     }
   }
+  const addressed = openWhatsApp(whatsappText(data));
   leadFields.classList.add("hidden");
-  leadCopy.textContent = `${COMPANY_NAME} has your details.`;
+  leadCopy.textContent = addressed
+    ? "WhatsApp is open with every detail. Tap send and it goes to the Amos admin."
+    : "WhatsApp is open with every detail. Choose the admin chat, then tap send.";
   leadCopy.classList.add("success");
   const again = document.createElement("button");
   again.type = "button";
@@ -948,29 +990,28 @@ async function submitLead(event) {
   again.textContent = "Fly again";
   again.addEventListener("click", () => {
     leadCopy.classList.remove("success");
-    leadCopy.textContent = "Leave your details and the Amos Aerospace team will follow up.";
+    leadCopy.textContent = "Tell us if you are a client or a supplier, and when to call.";
     again.remove();
     document.querySelector(".demo-note")?.remove();
     leadFields.classList.remove("hidden");
     form.reset();
+    leadRole = "Client";
+    document.querySelectorAll(".role").forEach((item) => {
+      item.classList.toggle("is-on", item.dataset.role === "Client");
+    });
     submit.disabled = false;
-    submit.textContent = "Send";
+    submit.textContent = "Send on WhatsApp";
     closeLead();
     remaining = FLIGHT_SECONDS;
     leadOpened = false;
     updateTimerLabel();
-    placeDroneInFront();
+    if (mode === "flying") placeDroneInFront();
   });
   form.appendChild(again);
-  if (!LEAD_ENDPOINT) {
+  if (!addressed) {
     const note = document.createElement("p");
     note.className = "demo-note";
-    note.textContent = "Saved on this phone only. Add a form endpoint in js/config.js before the event.";
-    form.appendChild(note);
-  } else if (!delivered) {
-    const note = document.createElement("p");
-    note.className = "demo-note";
-    note.textContent = "Saved on this phone as a backup.";
+    note.textContent = "Add the admin number in js/config.js so this opens their chat directly.";
     form.appendChild(note);
   }
 }
@@ -1035,7 +1076,86 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-window.addEventListener("resize", resize);
+function updateRotateGuide() {
+  const coarse = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+  const portrait = window.innerHeight > window.innerWidth + 20;
+  const phoneLike = coarse || window.innerWidth < 820;
+  rotateGuide.classList.toggle("hidden", !(phoneLike && portrait));
+}
+
+function recenterDrone() {
+  velocity.set(0, 0, 0);
+  yawRate = 0;
+  if (mode === "flying") {
+    placeDroneInFront();
+    return;
+  }
+  rig.position.set(0, 0.78, 0);
+  rig.rotation.set(0, 0, 0);
+  bank.rotation.set(-0.22, 0, 0);
+}
+
+async function chooseDrone(id) {
+  if (choosing || selectedDrone) return;
+  const drone = DRONES[id];
+  if (!drone) return;
+  choosing = true;
+  selectedDrone = drone;
+  chooser.classList.add("hidden");
+  sheet.classList.remove("hidden");
+  document.body.classList.add("is-chosen");
+  startButton.disabled = true;
+  homeButton.disabled = true;
+  const loaded = await loadModel(drone.files);
+  choosing = false;
+  if (loaded) return;
+  selectedDrone = null;
+  modelReady = false;
+  document.body.classList.remove("is-chosen");
+  sheet.classList.add("hidden");
+  chooser.classList.remove("hidden");
+  pickStatus.textContent = "That drone could not load. Try the other one.";
+}
+
+document.querySelectorAll(".choice").forEach((button) => {
+  button.addEventListener("click", () => {
+    chooseDrone(button.dataset.drone).catch((error) => {
+      console.error(error);
+      choosing = false;
+      pickStatus.textContent = "That drone could not load. Try the other one.";
+    });
+  });
+});
+document.querySelectorAll(".role").forEach((button) => {
+  button.addEventListener("click", () => {
+    leadRole = button.dataset.role || "Client";
+    document.querySelectorAll(".role").forEach((item) => {
+      item.classList.toggle("is-on", item === button);
+    });
+  });
+});
+homeButton.addEventListener("click", () => {
+  if (!modelReady) return;
+  if (mode !== "flying") {
+    enterFlight().catch((error) => {
+      console.error(error);
+      setStatus("Could not start the flight.");
+      startButton.disabled = false;
+      homeButton.disabled = false;
+      startingFlight = false;
+    });
+    return;
+  }
+  recenterDrone();
+});
+endButton.addEventListener("click", openLead);
+recenterButton.addEventListener("click", recenterDrone);
+
+window.addEventListener("resize", () => {
+  resize();
+  updateRotateGuide();
+});
+window.addEventListener("orientationchange", updateRotateGuide);
 window.addEventListener("keydown", (event) => {
   keys.add(event.key.toLowerCase());
   if (event.key === "Escape") closeLead();
@@ -1072,5 +1192,5 @@ form.addEventListener("submit", (event) => {
 
 resize();
 updateTimerLabel();
-loadModel();
+updateRotateGuide();
 requestAnimationFrame(frame);

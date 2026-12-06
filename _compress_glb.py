@@ -1,8 +1,9 @@
-"""Resize embedded textures and write fpv_drone.web.glb next to the source model."""
+"""Resize embedded textures and write a smaller GLB next to the source model."""
 
 import io
 import json
 import struct
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -64,7 +65,7 @@ def compress_image(raw):
         scale = MAX_SIDE / max(w, h)
         im = im.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.LANCZOS)
     buf = io.BytesIO()
-    im.save(buf, format="WEBP", quality=WEBP_QUALITY, method=4)
+    im.save(buf, format="WEBP", quality=WEBP_QUALITY, method=2)
     return buf.getvalue(), "image/webp", (w, h), im.size
 
 
@@ -106,4 +107,9 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 3:
+        SRC = Path(sys.argv[1])
+        DST = Path(sys.argv[2])
+        if len(sys.argv) >= 4:
+            MAX_SIDE = int(sys.argv[3])
     main()

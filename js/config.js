@@ -15,7 +15,23 @@
 
 export const COMPANY_NAME = "Amos Aerospace";
 
-export const MODEL_CANDIDATES = ["./fpv_drone.web.glb", "./fpv_drone.glb"];
+export const DRONES = {
+  fpv: {
+    id: "fpv",
+    label: "FPV",
+    files: ["./fpv_drone.web.glb", "./fpv_drone.glb"],
+  },
+  whoop: {
+    id: "whoop",
+    label: "Tiny Whoop",
+    files: ["./tiny_whoop.web.glb", "./tiny whoop.glb"],
+  },
+};
+
+// Digits only, with country code. The callback opens this WhatsApp chat
+// with every field filled in, so the business phone can send it to the admin.
+// Example: "919876543210"
+export const ADMIN_WHATSAPP = "";
 
 export const LEAD_ENDPOINT = "";
 export const LEAD_ACCESS_KEY = "";
