@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1f33">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="AMOS Flight">
+  <title>Amos Aerospace · Fly the drone</title>
+  <link rel="icon" href="assets/company-logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Source+Sans+3:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=5">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <video id="camera" autoplay muted playsinline webkit-playsinline></video>
+  <canvas id="view"></canvas>
+  <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/company-logo.jpg" alt="">
+      <div>
+        <strong>AMOS</strong>
+        <span>Aerospace</span>
+      </div>
+    </div>
+    <div class="timer" id="timer">00:30</div>
+    <button class="finish" id="finish" type="button">Finish flight</button>
+  </header>
+
+  <p class="sensor-note hidden" id="sensor-note">Motion sensors are off, so the drone will not stay pinned when you turn.</p>
+  <button class="camera-retry hidden" id="enable-camera" type="button">Allow back camera</button>
+  <p class="camera-note hidden" id="camera-note"></p>
+
+  <div class="stick left" id="stick-left"><span>Throttle · Yaw</span></div>
+  <div class="stick right" id="stick-right"><span>Pitch · Strafe</span></div>
+
+  <section class="sheet" id="sheet">
+    <div class="intro">
+      <img class="intro-logo" src="assets/company-logo.jpg" alt="Amos Aerospace">
+      <p class="kicker">Amos Aerospace</p>
+      <h1>Fly the drone</h1>
+      <ol class="steps">
+        <li>Allow the rear camera</li>
+        <li>Left thumb climbs and turns. Right thumb moves.</li>
+        <li>Finish the flight and leave your details</li>
+      </ol>
+      <p class="status" id="status">Loading drone…</p>
+      <button class="start" id="start" type="button" disabled>Allow camera &amp; fly</button>
+      <p class="kb">On a computer: WASD moves, Q and E turn, R and F change height.</p>
+      <p class="meta">Live camera only. Nothing is recorded.</p>
+    </div>
+  </section>
+
+  <div class="modal hidden" id="modal" role="dialog" aria-modal="true" aria-labelledby="lead-title">
+    <form class="card" id="lead-form">
+      <img class="form-logo" src="assets/company-logo.jpg" alt="">
+      <p class="kicker">Amos Aerospace</p>
+      <h2 id="lead-title">Stay in touch</h2>
+      <p id="lead-copy">Leave your details and the Amos Aerospace team will follow up.</p>
+      <div id="lead-fields">
+        <label for="lead-name">Name</label>
+        <input id="lead-name" name="name" autocomplete="name" required>
+        <label for="lead-contact">Email or phone</label>
+        <input id="lead-contact" name="contact" autocomplete="on" inputmode="email" required>
+        <label for="lead-company">Company</label>
+        <input id="lead-company" name="company" autocomplete="organization">
+        <p class="form-error" id="form-error"></p>
+        <div class="row">
+          <button class="primary" id="submit-lead" type="submit">Send to Amos</button>
+          <button class="ghost" id="keep-flying" type="button">Keep flying</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.10.2/dist/nipplejs.min.js"></script>
+  <script type="module" src="js/main.js?v=6"></script>
+</body>
+</html>
