@@ -26,6 +26,8 @@ const formError = document.querySelector("#form-error");
 const leadFields = document.querySelector("#lead-fields");
 const leadCopy = document.querySelector("#lead-copy");
 const keepFlying = document.querySelector("#keep-flying");
+const congrats = document.querySelector("#congrats");
+const congratsCopy = document.querySelector("#congrats-copy");
 const chooser = document.querySelector("#chooser");
 const pickStatus = document.querySelector("#pick-status");
 const homeButton = document.querySelector("#home-flight");
@@ -245,16 +247,28 @@ function createRotorAnimator(root) {
     holder.matrix.decompose(holder.position, holder.quaternion, holder.scale);
     holder.matrixAutoUpdate = true;
     mesh.parent.add(holder);
+    const generated = isMotorRotor(mesh);
     const sourceMaterial = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-    const material = sourceMaterial.clone();
+    const material = generated
+      ? new THREE.MeshStandardMaterial({
+        color: 0x2c3036,
+        metalness: 0.35,
+        roughness: 0.42,
+        side: THREE.DoubleSide,
+      })
+      : sourceMaterial.clone();
     material.side = THREE.DoubleSide;
     ordered.forEach((entry, index) => {
       const box = groupBounds(geometry, entry.group);
       const origin = box.getCenter(new THREE.Vector3());
-      const propAxis = thinAxisFromSize(box.getSize(new THREE.Vector3()));
+      const propSize = box.getSize(new THREE.Vector3());
+      const propAxis = thinAxisFromSize(propSize);
       const pivot = new THREE.Group();
       pivot.position.copy(origin);
-      const blades = new THREE.Mesh(buildPropGeometry(geometry, entry.group, origin), material);
+      const propGeometry = generated
+        ? makeThreeBladeGeometry(Math.max(propSize.x, propSize.y, propSize.z) * 0.5, propAxis)
+        : buildPropGeometry(geometry, entry.group, origin);
+      const blades = new THREE.Mesh(propGeometry, material);
       blades.frustumCulled = false;
       blades.castShadow = false;
       pivot.add(blades);
@@ -489,6 +503,84 @@ function kmeansGroups(geometry, k) {
     buckets[best].push(tri);
   }
   return { buckets: buckets.filter((bucket) => bucket.length > 0), maxSeparation };
+}
+
+function isMotorRotor(mesh) {
+  let node = mesh;
+  for (let depth = 0; depth < 4 && node; depth += 1) {
+    if (/motor_rotor/i.test(node.name || "")) return true;
+    node = node.parent;
+  }
+  return false;
+}
+
+function makeThreeBladeGeometry(radius, axis) {
+  const positions = [];
+  const normals = [];
+  const indices = [];
+  const length = radius * 0.98;
+  const root = radius * 0.16;
+  const width = radius * 0.22;
+  const thickness = radius * 0.045;
+  const axisNormal = axis === 0 ? [1, 0, 0] : axis === 1 ? [0, 1, 0] : [0, 0, 1];
+  const place = (along, across, lift) => {
+    if (axis === 2) return [along, across, lift];
+    if (axis === 1) return [along, lift, across];
+    return [lift, along, across];
+  };
+  const addFace = (corners, flip) => {
+    const base = positions.length / 3;
+    corners.forEach(([along, across, lift]) => {
+      const point = place(along, across, lift);
+      positions.push(point[0], point[1], point[2]);
+      normals.push(
+        axisNormal[0] * (flip ? -1 : 1),
+        axisNormal[1] * (flip ? -1 : 1),
+        axisNormal[2] * (flip ? -1 : 1),
+      );
+    });
+    indices.push(base, base + (flip ? 2 : 1), base + (flip ? 1 : 2), base, base + (flip ? 3 : 2), base + (flip ? 2 : 3));
+  };
+  for (let blade = 0; blade < 3; blade += 1) {
+    const angle = (blade * Math.PI * 2) / 3;
+    const turn = (along, across) => [
+      along * Math.cos(angle) - across * Math.sin(angle),
+      along * Math.sin(angle) + across * Math.cos(angle),
+    ];
+    const corners = [
+      [radius * 0.08, width * 0.28],
+      [length, width * 0.62],
+      [length * 0.96, -width * 0.08],
+      [radius * 0.08, -width * 0.42],
+    ].map(([along, across]) => turn(along, across));
+    addFace(corners.map(([along, across]) => [along, across, thickness]), false);
+    addFace(corners.map(([along, across]) => [along, across, -thickness]), true);
+  }
+  const hubSteps = 10;
+  for (let side = -1; side <= 1; side += 2) {
+    const base = positions.length / 3;
+    const lift = side * thickness * 1.4;
+    const center = place(0, 0, lift);
+    positions.push(center[0], center[1], center[2]);
+    normals.push(axisNormal[0] * side, axisNormal[1] * side, axisNormal[2] * side);
+    for (let step = 0; step < hubSteps; step += 1) {
+      const angle = (step / hubSteps) * Math.PI * 2;
+      const point = place(Math.cos(angle) * root, Math.sin(angle) * root, lift);
+      positions.push(point[0], point[1], point[2]);
+      normals.push(axisNormal[0] * side, axisNormal[1] * side, axisNormal[2] * side);
+    }
+    for (let step = 0; step < hubSteps; step += 1) {
+      const next = (step + 1) % hubSteps;
+      if (side > 0) indices.push(base, base + 1 + step, base + 1 + next);
+      else indices.push(base, base + 1 + next, base + 1 + step);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 function isRotorMesh(mesh) {
@@ -849,9 +941,21 @@ function updateTimerLabel() {
 function openLead() {
   if (leadOpened) return;
   leadOpened = true;
+  form.classList.remove("hidden");
+  congrats.classList.add("hidden");
   modal.classList.remove("hidden");
   document.body.classList.add("is-modal");
   document.querySelector("#lead-name").focus();
+}
+
+function backToDroneChoices() {
+  closeLead();
+  form.classList.remove("hidden");
+  congrats.classList.add("hidden");
+  if (remaining <= 0) remaining = FLIGHT_SECONDS;
+  leadOpened = false;
+  updateTimerLabel();
+  showDroneChoices();
 }
 
 function closeLead() {
@@ -979,41 +1083,23 @@ async function submitLead(event) {
   } catch (error) {
     console.error(error);
     const message = error.message || "";
-    formError.textContent = /sign in/i.test(message)
-      ? "Publish the new Apps Script version, then tap Submit again."
-      : (/unknown action/i.test(message)
-        ? "The flight sheet is not on the live Apps Script yet. Publish the new version, then tap Submit."
-        : (message || "Could not save to the sheet."));
+    formError.textContent = /sign in|unknown action/i.test(message)
+      ? "Google is still running the old web app. Deploy a new version of the same web app, then tap Submit."
+      : (message || "Could not save to the sheet.");
     submit.disabled = false;
     submit.textContent = "Submit";
     return;
   }
-  leadFields.classList.add("hidden");
-  leadCopy.textContent = `${COMPANY_NAME} has this on the flight sheet. The team will call you back.`;
-  leadCopy.classList.add("success");
-  const again = document.createElement("button");
-  again.type = "button";
-  again.className = "primary";
-  again.textContent = "Fly again";
-  again.addEventListener("click", () => {
-    leadCopy.classList.remove("success");
-    leadCopy.textContent = "Tell us if you are a client or a supplier, and when to call.";
-    again.remove();
-    leadFields.classList.remove("hidden");
-    form.reset();
-    leadRole = "Client";
-    document.querySelectorAll(".role").forEach((item) => {
-      item.classList.toggle("is-on", item.dataset.role === "Client");
-    });
-    submit.disabled = false;
-    submit.textContent = "Submit";
-    closeLead();
-    remaining = FLIGHT_SECONDS;
-    leadOpened = false;
-    updateTimerLabel();
-    if (mode === "flying") placeDroneInFront();
+  form.reset();
+  leadRole = "Client";
+  document.querySelectorAll(".role").forEach((item) => {
+    item.classList.toggle("is-on", item.dataset.role === "Client");
   });
-  form.appendChild(again);
+  submit.disabled = false;
+  submit.textContent = "Submit";
+  congratsCopy.textContent = `Thank you, ${data.name}. You flew with ${COMPANY_NAME}, and your details are saved. We would like you to enroll with Amos.`;
+  form.classList.add("hidden");
+  congrats.classList.remove("hidden");
 }
 
 function updateFlight(dt, elapsed) {
@@ -1199,12 +1285,8 @@ enableCameraButton.addEventListener("click", () => {
   });
 });
 finishButton.addEventListener("click", openLead);
-keepFlying.addEventListener("click", () => {
-  closeLead();
-  if (remaining <= 0) remaining = FLIGHT_SECONDS;
-  leadOpened = false;
-  updateTimerLabel();
-});
+keepFlying.addEventListener("click", backToDroneChoices);
+document.querySelector("#congrats-choose").addEventListener("click", backToDroneChoices);
 form.addEventListener("submit", (event) => {
   submitLead(event).catch((error) => {
     console.error(error);

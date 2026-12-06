@@ -443,8 +443,12 @@ body:not(.is-flying) .sensor-note,
 body:not(.is-flying) .camera-retry,
 body:not(.is-flying) .camera-note { display: none; }
 
-body.is-flying .sheet,
-body.is-flying .chooser { display: none; }
+body.is-flying .sheet { display: none; }
+
+.congrats .primary {
+  width: 100%;
+  margin-top: 8px;
+}
 body.is-modal .finish,
 body.is-modal .flight-dock { display: none; }
 .hidden { display: none !important; }
@@ -526,11 +530,12 @@ body.is-modal .flight-dock { display: none; }
 
 .chooser {
   position: fixed;
-  z-index: 4;
+  z-index: 6;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 16px;
+  background: var(--navy);
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   touch-action: manipulation;
