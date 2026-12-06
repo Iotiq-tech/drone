@@ -245,16 +245,21 @@ function createRotorAnimator(root) {
     holder.matrix.decompose(holder.position, holder.quaternion, holder.scale);
     holder.matrixAutoUpdate = true;
     mesh.parent.add(holder);
+    const sourceMaterial = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const material = sourceMaterial.clone();
+    material.side = THREE.DoubleSide;
     ordered.forEach((entry, index) => {
-      const origin = groupBounds(geometry, entry.group).getCenter(new THREE.Vector3());
+      const box = groupBounds(geometry, entry.group);
+      const origin = box.getCenter(new THREE.Vector3());
+      const propAxis = thinAxisFromSize(box.getSize(new THREE.Vector3()));
       const pivot = new THREE.Group();
       pivot.position.copy(origin);
-      const blades = new THREE.Mesh(buildPropGeometry(geometry, entry.group, origin), mesh.material);
+      const blades = new THREE.Mesh(buildPropGeometry(geometry, entry.group, origin), material);
       blades.frustumCulled = false;
       blades.castShadow = false;
       pivot.add(blades);
       holder.add(pivot);
-      props.push({ pivot, axis, direction: index % 2 === 0 ? 1 : -1 });
+      props.push({ pivot, axis: propAxis, direction: index % 2 === 0 ? 1 : -1 });
     });
     if (ordered.length) mesh.visible = false;
   });
@@ -269,12 +274,16 @@ function createRotorAnimator(root) {
   };
 }
 
+function thinAxisFromSize(size) {
+  if (size.x <= size.y && size.x <= size.z) return 0;
+  if (size.y <= size.x && size.y <= size.z) return 1;
+  return 2;
+}
+
 function thinAxis(geometry) {
   geometry.computeBoundingBox();
-  const size = geometry.boundingBox.getSize(new THREE.Vector3());
-  if (size.x <= size.y && size.x <= size.z) return "x";
-  if (size.y <= size.x && size.y <= size.z) return "y";
-  return "z";
+  const index = thinAxisFromSize(geometry.boundingBox.getSize(new THREE.Vector3()));
+  return index === 0 ? "x" : index === 1 ? "y" : "z";
 }
 
 function findRoot(parent, index) {
@@ -612,7 +621,7 @@ async function loadModel(files) {
       });
       prepareModel(gltf);
       modelReady = true;
-      mode = "ready";
+      if (mode !== "flying") mode = "ready";
       startButton.disabled = false;
       homeButton.disabled = false;
       console.info(`Rotor groups: ${rotorAnimator?.count || 0}`);
@@ -822,11 +831,11 @@ async function requestRearCamera() {
 }
 
 function placeDroneInFront() {
-  forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
-  rig.position.copy(camera.position).addScaledVector(forward, SPAWN_DISTANCE);
-  rig.position.y -= SPAWN_DROP;
-  const yaw = new THREE.Euler().setFromQuaternion(camera.quaternion, "YXZ").y;
-  rig.rotation.set(0, yaw, 0);
+  calibrateNext = true;
+  camera.position.set(0, 0, 0);
+  camera.quaternion.identity();
+  rig.position.set(0, -0.06, -SPAWN_DISTANCE);
+  rig.rotation.set(0, 0, 0);
   bank.rotation.set(0, 0, 0);
   velocity.set(0, 0, 0);
   yawRate = 0;
@@ -962,18 +971,21 @@ async function submitLead(event) {
   formError.textContent = "";
   const submit = document.querySelector("#submit-lead");
   submit.disabled = true;
-  submit.textContent = "Saving…";
+  submit.textContent = "Sending…";
   backupLead(data);
   try {
     const result = await sheetRequest(data);
     if (!result?.ok) throw new Error(result?.error || "The sheet did not save this.");
   } catch (error) {
     console.error(error);
-    formError.textContent = /unknown action/i.test(error.message || "")
-      ? "The live Apps Script does not have the flight sheet yet. Add saveFlightLead, then publish a new web app version."
-      : (error.message || "Could not save to the sheet.");
+    const message = error.message || "";
+    formError.textContent = /sign in/i.test(message)
+      ? "Publish the new Apps Script version, then tap Submit again."
+      : (/unknown action/i.test(message)
+        ? "The flight sheet is not on the live Apps Script yet. Publish the new version, then tap Submit."
+        : (message || "Could not save to the sheet."));
     submit.disabled = false;
-    submit.textContent = "Save to the sheet";
+    submit.textContent = "Submit";
     return;
   }
   leadFields.classList.add("hidden");
@@ -994,7 +1006,7 @@ async function submitLead(event) {
       item.classList.toggle("is-on", item.dataset.role === "Client");
     });
     submit.disabled = false;
-    submit.textContent = "Save to the sheet";
+    submit.textContent = "Submit";
     closeLead();
     remaining = FLIGHT_SECONDS;
     leadOpened = false;
@@ -1078,26 +1090,53 @@ function recenterDrone() {
   bank.rotation.set(-0.22, 0, 0);
 }
 
+function showDroneChoices() {
+  chooser.classList.remove("hidden");
+  pickStatus.textContent = mode === "flying" ? "Choose a drone. The flight keeps going." : "";
+}
+
 async function chooseDrone(id) {
-  if (choosing || selectedDrone) return;
+  if (choosing) return;
   const drone = DRONES[id];
   if (!drone) return;
+  if (selectedDrone?.id === id && modelReady) {
+    chooser.classList.add("hidden");
+    if (mode === "flying") placeDroneInFront();
+    return;
+  }
+  const wasFlying = mode === "flying";
+  const previous = selectedDrone;
   choosing = true;
   selectedDrone = drone;
-  chooser.classList.add("hidden");
-  sheet.classList.remove("hidden");
   document.body.classList.add("is-chosen");
-  startButton.disabled = true;
-  homeButton.disabled = true;
+  pickStatus.textContent = `Loading ${drone.label}…`;
+  if (!wasFlying) {
+    chooser.classList.add("hidden");
+    sheet.classList.remove("hidden");
+    startButton.disabled = true;
+    homeButton.disabled = true;
+  }
   const loaded = await loadModel(drone.files);
   choosing = false;
-  if (loaded) return;
-  selectedDrone = null;
-  modelReady = false;
-  document.body.classList.remove("is-chosen");
-  sheet.classList.add("hidden");
-  chooser.classList.remove("hidden");
-  pickStatus.textContent = "That drone could not load. Try the other one.";
+  if (!loaded) {
+    selectedDrone = wasFlying ? previous : null;
+    if (!wasFlying) {
+      modelReady = false;
+      document.body.classList.remove("is-chosen");
+      sheet.classList.add("hidden");
+    }
+    chooser.classList.remove("hidden");
+    pickStatus.textContent = "That drone could not load. Try the other one.";
+    return;
+  }
+  chooser.classList.add("hidden");
+  pickStatus.textContent = "";
+  if (wasFlying) {
+    mode = "flying";
+    document.body.classList.add("is-flying");
+    sheet.classList.add("hidden");
+    placeDroneInFront();
+  }
 }
 
 document.querySelectorAll(".choice").forEach((button) => {
@@ -1132,7 +1171,11 @@ homeButton.addEventListener("click", () => {
   recenterDrone();
 });
 endButton.addEventListener("click", openLead);
-recenterButton.addEventListener("click", recenterDrone);
+recenterButton.addEventListener("click", () => {
+  if (mode === "flying") placeDroneInFront();
+  else recenterDrone();
+});
+document.querySelector("#switch-drone").addEventListener("click", showDroneChoices);
 
 window.addEventListener("resize", resize);
 window.addEventListener("keydown", (event) => {

@@ -152,6 +152,7 @@ button, input { font: inherit; }
 }
 
 .finish,
+.switch-drone,
 .camera-retry {
   pointer-events: auto;
   border-radius: 999px;
@@ -159,6 +160,18 @@ button, input { font: inherit; }
   font-size: 13px;
   text-transform: uppercase;
 }
+
+.switch-drone {
+  border: 1px solid rgba(240, 180, 41, 0.7);
+  background: rgba(11, 31, 51, 0.82);
+  color: var(--amber);
+  font-family: "Outfit", sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+body:not(.is-flying) .switch-drone { display: none; }
 
 .camera-retry {
   position: fixed;
