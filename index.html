@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Source+Sans+3:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=9">
   <script type="importmap">
   {
     "imports": {
@@ -26,12 +26,6 @@
   <video id="camera" autoplay muted playsinline webkit-playsinline></video>
   <canvas id="view"></canvas>
   <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-  <div class="rotate-guide hidden" id="rotate-guide">
-    <div class="phone-turn" aria-hidden="true"></div>
-    <h2>Turn your phone sideways</h2>
-    <p>Hold it in landscape while the flight loads.</p>
-  </div>
 
   <header class="topbar">
     <div class="brand">
@@ -71,6 +65,13 @@
       <img class="intro-logo" src="assets/company-logo.jpg" alt="Amos Aerospace">
       <p class="kicker">Amos Aerospace</p>
       <h1>Choose a drone</h1>
+      <div class="rotate-sign" id="rotate-guide">
+        <div class="phone-turn" aria-hidden="true"></div>
+        <div>
+          <strong>Rotate to landscape</strong>
+          <span>Turn your phone sideways for the best experience.</span>
+        </div>
+      </div>
       <p class="status" id="pick-status"></p>
       <div class="choices">
         <button class="choice" type="button" data-drone="fpv">
@@ -124,7 +125,7 @@
         <input id="lead-when" name="when" type="datetime-local" required>
         <p class="form-error" id="form-error"></p>
         <div class="row">
-          <button class="primary" id="submit-lead" type="submit">Send on WhatsApp</button>
+          <button class="primary" id="submit-lead" type="submit">Save to the sheet</button>
           <button class="ghost" id="keep-flying" type="button">Keep flying</button>
         </div>
       </div>
@@ -132,6 +133,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.10.2/dist/nipplejs.min.js"></script>
-  <script type="module" src="js/main.js?v=13"></script>
+  <script type="module" src="js/main.js?v=16"></script>
 </body>
 </html>

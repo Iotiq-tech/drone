@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { ADMIN_WHATSAPP, COMPANY_NAME, DRONES, FLIGHT_SECONDS, LEAD_ACCESS_KEY, LEAD_ENDPOINT, MODEL_YAW } from "./config.js";
+import { COMPANY_NAME, DRONES, FLIGHT_SECONDS, LEAD_ENDPOINT, MODEL_YAW } from "./config.js";
 
 const SPAWN_DISTANCE = 1.2;
 const SPAWN_DROP = 0.34;
@@ -28,7 +28,6 @@ const leadCopy = document.querySelector("#lead-copy");
 const keepFlying = document.querySelector("#keep-flying");
 const chooser = document.querySelector("#chooser");
 const pickStatus = document.querySelector("#pick-status");
-const rotateGuide = document.querySelector("#rotate-guide");
 const homeButton = document.querySelector("#home-flight");
 const endButton = document.querySelector("#end-flight");
 const recenterButton = document.querySelector("#recenter");
@@ -262,7 +261,7 @@ function createRotorAnimator(root) {
   return {
     count: props.length,
     update(elapsed, boost) {
-      const angle = (14 + boost) * elapsed;
+      const angle = (36 + boost) * elapsed;
       for (const prop of props) {
         prop.pivot.quaternion.setFromAxisAngle(spinAxis[prop.axis], prop.direction * angle);
       }
@@ -484,9 +483,14 @@ function kmeansGroups(geometry, k) {
 }
 
 function isRotorMesh(mesh) {
-  if (/rotor/i.test(mesh.name || "")) return true;
-  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return materials.some((material) => /rotor/i.test(material?.name || ""));
+  let node = mesh;
+  for (let depth = 0; depth < 4 && node; depth += 1) {
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    const named = [node.name || ""].concat(materials.map((material) => material?.name || ""));
+    if (named.some((name) => /rotor|propeller|blade/i.test(name))) return true;
+    node = node.parent;
+  }
+  return false;
 }
 
 function addSpinner(mesh, triangles, direction, axis) {
@@ -903,26 +907,32 @@ function callbackLabel(value) {
   });
 }
 
-function whatsappText(data) {
-  return [
-    `${COMPANY_NAME} callback request`,
-    `Drone: ${selectedDrone?.label || "FPV"}`,
-    `Role: ${data.role}`,
-    `Name: ${data.name}`,
-    `Phone: ${data.phone}`,
-    `Company: ${data.company || "-"}`,
-    `Callback: ${callbackLabel(data.when)}`,
-  ].join("\n");
-}
-
-function openWhatsApp(text) {
-  const phone = String(ADMIN_WHATSAPP || "").replace(/\D/g, "");
-  const url = phone
-    ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
-    : `https://wa.me/?text=${encodeURIComponent(text)}`;
-  const opened = window.open(url, "_blank", "noopener");
-  if (!opened) window.location.href = url;
-  return Boolean(phone);
+function sheetRequest(payload) {
+  const url = String(LEAD_ENDPOINT || "").trim();
+  if (!url) return Promise.reject(new Error("The Google Sheet link is missing."));
+  return new Promise((resolve, reject) => {
+    const callback = `amosLead_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    const script = document.createElement("script");
+    let settled = false;
+    const timer = window.setTimeout(() => finish(new Error("The Google Sheet did not answer.")), 20000);
+    const finish = (error, data) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try { delete window[callback]; } catch { window[callback] = undefined; }
+      script.remove();
+      if (error) reject(error);
+      else resolve(data);
+    };
+    window[callback] = (data) => finish(null, data);
+    const params = new URLSearchParams();
+    params.set("callback", callback);
+    params.set("action", "saveFlightLead");
+    params.set("payload", JSON.stringify({ action: "saveFlightLead", ...payload }));
+    script.onerror = () => finish(new Error("Could not reach the Google Sheet."));
+    script.src = `${url}${url.includes("?") ? "&" : "?"}${params.toString()}`;
+    document.head.appendChild(script);
+  });
 }
 
 async function submitLead(event) {
@@ -932,6 +942,7 @@ async function submitLead(event) {
     name: document.querySelector("#lead-name").value.trim(),
     phone: document.querySelector("#lead-phone").value.trim(),
     company: document.querySelector("#lead-company").value.trim(),
+    callback: callbackLabel(document.querySelector("#lead-when").value),
     when: document.querySelector("#lead-when").value,
     drone: selectedDrone?.label || "",
   };
@@ -951,38 +962,22 @@ async function submitLead(event) {
   formError.textContent = "";
   const submit = document.querySelector("#submit-lead");
   submit.disabled = true;
-  submit.textContent = "Opening WhatsApp…";
+  submit.textContent = "Saving…";
   backupLead(data);
-  if (LEAD_ENDPOINT) {
-    try {
-      const body = new URLSearchParams();
-      body.set("name", data.name);
-      body.set("contact", data.phone);
-      body.set("phone", data.phone);
-      body.set("company", data.company);
-      body.set("role", data.role);
-      body.set("callback", data.when);
-      body.set("drone", data.drone);
-      body.set("_subject", `${COMPANY_NAME} callback request`);
-      if (LEAD_ACCESS_KEY) body.set("access_key", LEAD_ACCESS_KEY);
-      const response = await fetch(LEAD_ENDPOINT, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body,
-      });
-      if (!response.ok) throw new Error(`Lead request failed (${response.status})`);
-    } catch (error) {
-      console.error(error);
-    }
+  try {
+    const result = await sheetRequest(data);
+    if (!result?.ok) throw new Error(result?.error || "The sheet did not save this.");
+  } catch (error) {
+    console.error(error);
+    formError.textContent = /unknown action/i.test(error.message || "")
+      ? "The live Apps Script does not have the flight sheet yet. Add saveFlightLead, then publish a new web app version."
+      : (error.message || "Could not save to the sheet.");
+    submit.disabled = false;
+    submit.textContent = "Save to the sheet";
+    return;
   }
-  const addressed = openWhatsApp(whatsappText(data));
   leadFields.classList.add("hidden");
-  leadCopy.textContent = addressed
-    ? "WhatsApp is open with every detail. Tap send and it goes to the Amos admin."
-    : "WhatsApp is open with every detail. Choose the admin chat, then tap send.";
+  leadCopy.textContent = `${COMPANY_NAME} has this on the flight sheet. The team will call you back.`;
   leadCopy.classList.add("success");
   const again = document.createElement("button");
   again.type = "button";
@@ -992,7 +987,6 @@ async function submitLead(event) {
     leadCopy.classList.remove("success");
     leadCopy.textContent = "Tell us if you are a client or a supplier, and when to call.";
     again.remove();
-    document.querySelector(".demo-note")?.remove();
     leadFields.classList.remove("hidden");
     form.reset();
     leadRole = "Client";
@@ -1000,7 +994,7 @@ async function submitLead(event) {
       item.classList.toggle("is-on", item.dataset.role === "Client");
     });
     submit.disabled = false;
-    submit.textContent = "Send on WhatsApp";
+    submit.textContent = "Save to the sheet";
     closeLead();
     remaining = FLIGHT_SECONDS;
     leadOpened = false;
@@ -1008,12 +1002,6 @@ async function submitLead(event) {
     if (mode === "flying") placeDroneInFront();
   });
   form.appendChild(again);
-  if (!addressed) {
-    const note = document.createElement("p");
-    note.className = "demo-note";
-    note.textContent = "Add the admin number in js/config.js so this opens their chat directly.";
-    form.appendChild(note);
-  }
 }
 
 function updateFlight(dt, elapsed) {
@@ -1070,17 +1058,12 @@ function frame() {
   const elapsed = clock.elapsedTime;
   if (mode === "flying") updateFlight(dt, elapsed);
   else if (modelReady) updateAttract(dt, elapsed);
-  const throttle = mode === "flying" ? Math.abs(readSticks().left.y) : 0;
-  rotorAnimator?.update(elapsed, throttle * 34 + velocity.length() * 10);
-  renderer.render(scene, camera);
+  if (mode !== "pick") {
+    const throttle = mode === "flying" ? Math.abs(readSticks().left.y) : 0;
+    rotorAnimator?.update(elapsed, throttle * 34 + velocity.length() * 10);
+    renderer.render(scene, camera);
+  }
   requestAnimationFrame(frame);
-}
-
-function updateRotateGuide() {
-  const coarse = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
-  const portrait = window.innerHeight > window.innerWidth + 20;
-  const phoneLike = coarse || window.innerWidth < 820;
-  rotateGuide.classList.toggle("hidden", !(phoneLike && portrait));
 }
 
 function recenterDrone() {
@@ -1151,11 +1134,7 @@ homeButton.addEventListener("click", () => {
 endButton.addEventListener("click", openLead);
 recenterButton.addEventListener("click", recenterDrone);
 
-window.addEventListener("resize", () => {
-  resize();
-  updateRotateGuide();
-});
-window.addEventListener("orientationchange", updateRotateGuide);
+window.addEventListener("resize", resize);
 window.addEventListener("keydown", (event) => {
   keys.add(event.key.toLowerCase());
   if (event.key === "Escape") closeLead();
@@ -1192,5 +1171,4 @@ form.addEventListener("submit", (event) => {
 
 resize();
 updateTimerLabel();
-updateRotateGuide();
 requestAnimationFrame(frame);

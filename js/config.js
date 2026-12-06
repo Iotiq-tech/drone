@@ -1,17 +1,7 @@
-// Formspree:   LEAD_ENDPOINT = "https://formspree.io/f/xxxxxxxx"
-// Web3Forms:   LEAD_ENDPOINT = "https://api.web3forms.com/submit"
-//              LEAD_ACCESS_KEY = "your-access-key"
-// Google Sheet (Apps Script web app URL ending in /exec):
-//   function doPost(e) {
-//     const p = e.parameter;
-//     SpreadsheetApp.getActive().getSheets()[0].appendRow([
-//       new Date(), p.name || "", p.contact || "", p.company || ""
-//     ]);
-//     return ContentService
-//       .createTextOutput(JSON.stringify({ ok: true }))
-//       .setMimeType(ContentService.MimeType.JSON);
-//   }
-// Deploy that script as a web app, access "Anyone", and paste the URL below.
+// The Amos Google Sheet web app. Deploy GoogleAppsScript.gs
+// (version 2026-12-06-flight-leads) as a web app, Execute as Me,
+// access Anyone, then keep this /exec URL.
+// Callbacks are appended to the FlightLeads tab.
 
 export const COMPANY_NAME = "Amos Aerospace";
 
@@ -28,13 +18,7 @@ export const DRONES = {
   },
 };
 
-// Digits only, with country code. The callback opens this WhatsApp chat
-// with every field filled in, so the business phone can send it to the admin.
-// Example: "919876543210"
-export const ADMIN_WHATSAPP = "";
-
-export const LEAD_ENDPOINT = "";
-export const LEAD_ACCESS_KEY = "";
+export const LEAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbw9KMB1k9cGg_HiKsghzCriOmaQBS183WJXpnRsmjJ_s37GtlZzeDuHs_bKPb4QSd5yBQ/exec";
 
 export const FLIGHT_SECONDS = 30;
 
